@@ -1,0 +1,13 @@
+<Project>
+  <PropertyGroup>
+    <RevitAPIPath Condition="Exists('C:\Program Files\Autodesk\Revit 2024\RevitAPI.dll')">C:\Program Files\Autodesk\Revit 2024</RevitAPIPath>
+    <RevitAPIPath Condition="'$(RevitAPIPath)' == '' AND Exists('C:\Program Files\Autodesk\Revit 2023\RevitAPI.dll')">C:\Program Files\Autodesk\Revit 2023</RevitAPIPath>
+    <RevitAPIPath Condition="'$(RevitAPIPath)' == '' AND Exists('C:\Program Files\Autodesk\Revit 2022\RevitAPI.dll')">C:\Program Files\Autodesk\Revit 2022</RevitAPIPath>
+    <RevitAPIPath Condition="'$(RevitAPIPath)' == '' AND Exists('$(MSBuildThisFileDirectory)libs\RevitAPI.dll')">$(MSBuildThisFileDirectory)libs</RevitAPIPath>
+    <RevitAPIPath Condition="'$(RevitAPIPath)' == ''">$(MSBuildThisFileDirectory)libs</RevitAPIPath>
+  </PropertyGroup>
+
+  <Target Name="ValidateRevitAPI" BeforeTargets="Build">
+    <Error Text="RevitAPI.dll not found. Copy it from your Revit install to libs/ folder and commit." Condition="!Exists('$(RevitAPIPath)\RevitAPI.dll')" />
+  </Target>
+</Project>

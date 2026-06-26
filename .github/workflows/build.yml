@@ -1,0 +1,117 @@
+name: Build BIM Ninja Sheet Exporter
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+env:
+  BUILD_CONFIGURATION: Release
+  BUILD_PLATFORM: x64
+
+jobs:
+  build-addin:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Setup NuGet
+        uses: NuGet/setup-nuget@v2
+
+      - name: Restore NuGet packages
+        run: nuget restore BimNinja.SheetExporter.sln
+
+      - name: Check for Revit API DLLs
+        shell: pwsh
+        run: |
+          Write-Host "Checking for Revit API DLLs..." -ForegroundColor Cyan
+          if (Test-Path "libs\RevitAPI.dll") { Write-Host "OK: RevitAPI.dll" -ForegroundColor Green }
+          else { Write-Host "MISSING: RevitAPI.dll" -ForegroundColor Red; exit 1 }
+          if (Test-Path "libs\RevitAPIUI.dll") { Write-Host "OK: RevitAPIUI.dll" -ForegroundColor Green }
+          else { Write-Host "MISSING: RevitAPIUI.dll" -ForegroundColor Red; exit 1 }
+
+      - name: Build Solution
+        run: msbuild BimNinja.SheetExporter.sln /p:Configuration=${{env.BUILD_CONFIGURATION}} /p:Platform="${{env.BUILD_PLATFORM}}"
+
+      - name: Copy .addin file to output
+        shell: pwsh
+        run: |
+          $x64Path = "BimNinja.SheetExporter.Addin\bin\x64\Release"
+          $plainPath = "BimNinja.SheetExporter.Addin\bin\Release"
+          if (Test-Path "$x64Path\BimNinja.SheetExporter.Addin.dll") {
+            $outPath = $x64Path
+          } elseif (Test-Path "$plainPath\BimNinja.SheetExporter.Addin.dll") {
+            $outPath = $plainPath
+          } else {
+            Write-Host "ERROR: Build outputs not found!" -ForegroundColor Red
+            exit 1
+          }
+          Copy-Item "BimNinja.SheetExporter.Addin\BimNinja.SheetExporter.Addin.addin" "$outPath\BimNinja.SheetExporter.Addin.addin" -Force
+          Write-Host "Build outputs OK in: $outPath" -ForegroundColor Green
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: BimNinja-SheetExporter-Build
+          path: |
+            BimNinja.SheetExporter.Addin/bin/x64/Release/*.dll
+            BimNinja.SheetExporter.Addin/bin/x64/Release/*.addin
+            BimNinja.SheetExporter.Addin/bin/Release/*.dll
+            BimNinja.SheetExporter.Addin/bin/Release/*.addin
+            BimNinja.Licensing.KeyGen/bin/x64/Release/*.exe
+            BimNinja.Licensing.KeyGen/bin/Release/*.exe
+
+  build-installer:
+    runs-on: windows-latest
+    needs: build-addin
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Download Build Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: BimNinja-SheetExporter-Build
+          path: BimNinja.SheetExporter.Addin\bin\Release\
+
+      - name: Check artifacts
+        shell: pwsh
+        run: |
+          if (Test-Path "BimNinja.SheetExporter.Addin\bin\Release\BimNinja.SheetExporter.Addin.dll") {
+            Write-Host "Artifacts OK" -ForegroundColor Green
+          } else {
+            Write-Host "ERROR: Artifacts missing!" -ForegroundColor Red
+            exit 1
+          }
+
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+
+      - name: Build Installer
+        run: |
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "BimNinja.Installer\Installer.iss"
+
+      - name: Verify Installer
+        shell: pwsh
+        run: |
+          if (Test-Path "BimNinjaSheetExporter_Setup.exe") {
+            $size = (Get-Item "BimNinjaSheetExporter_Setup.exe").Length / 1MB
+            Write-Host "Installer: $([math]::Round($size,2)) MB" -ForegroundColor Green
+          } else {
+            Write-Host "ERROR: Installer not found!" -ForegroundColor Red
+            exit 1
+          }
+
+      - name: Upload Installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: BimNinjaSheetExporter-Setup-EXE
+          path: BimNinjaSheetExporter_Setup.exe
